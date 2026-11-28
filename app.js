@@ -52,6 +52,7 @@
     download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 18v2h16v-2"/>',
     upload: '<path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 18v2h16v-2"/>',
     xCircle: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    sleeve: '<path d="M9 3h6l5 4-2.5 4L15 9.5V21H9V9.5L6.5 11 4 7z"/><path d="M9 3a3 3 0 0 0 6 0"/>',
   };
   const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (P[n] || P.info) + '</svg>';
   function hydrate(root) { (root || document).querySelectorAll('[data-icon]').forEach(el => { if (!el.firstElementChild) el.innerHTML = icon(el.dataset.icon); }); }
@@ -156,7 +157,9 @@
     $('#auth').hidden = true; $('#app').hidden = false;
     $('#content').innerHTML = '<div class="loading">' + icon('loader') + 'Loading...</div>';
     try { await loadData(); }
-    catch (e) { $('#content').innerHTML = '<div class="card empty">' + icon('alert') + '<p>' + esc(e.message) + '</p><button class="btn" id="retry">' + icon('refresh') + 'Try again</button></div>'; const r = $('#retry'); if (r) r.onclick = startApp; return; }
+    catch (e) {
+      if (!S.token || !$('#auth').hidden) return;   // sent back to the login or password form
+      $('#content').innerHTML = '<div class="card empty">' + icon('alert') + '<p>' + esc(e.message) + '</p><button class="btn" id="retry">' + icon('refresh') + 'Try again</button></div>'; const r = $('#retry'); if (r) r.onclick = startApp; return; }
     const u = S.user, initials = (u.FullName || u.Username).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
     $('#avatar').textContent = initials; $('#userName').textContent = u.FullName || u.Username;
     $('#menuName').textContent = u.FullName || u.Username; $('#menuRole').textContent = u.Role + ' · ' + u.Username;
@@ -184,15 +187,28 @@
     if (isAdmin()) ['Masters', 'Settings', 'Admin'].forEach(g => m.push({ group: g, items: S.order.filter(t => S.schema[t].group === g).map(t => ({ href: '#/m/' + t, label: S.schema[t].title, icon: S.schema[t].icon })) }));
     return m;
   }
+  // Groups fold open / closed with a click on their name; the choice is kept in this browser.
+  const navShut = () => { try { return JSON.parse(store.get('im_nav_shut') || '{"Masters":true,"Settings":true,"Admin":true}'); } catch (e) { return {}; } };   // admin groups start folded
   function buildNav() {
-    const nav = $('#sideNav');
-    nav.innerHTML = navModel().map(g => (g.group ? '<div class="nav-group">' + esc(g.group) + '</div>' : '') + g.items.map(i =>
-      '<a class="nav-btn' + (i.soon ? ' soon' : '') + '" href="' + i.href + '" title="' + esc(i.label) + '">' + icon(i.icon) + '<span class="nav-label">' + esc(i.label) + '</span>' + (i.soon ? '<span class="nav-soon">Soon</span>' : '') + '</a>').join('')).join('');
+    const nav = $('#sideNav'), shut = navShut();
+    nav.innerHTML = navModel().map(g => {
+      const items = g.items.map(i => '<a class="nav-btn' + (i.soon ? ' soon' : '') + '" href="' + i.href + '" title="' + esc(i.label) + '">' + icon(i.icon) + '<span class="nav-label">' + esc(i.label) + '</span>' + (i.soon ? '<span class="nav-soon">Soon</span>' : '') + '</a>').join('');
+      if (!g.group) return items;
+      return '<div class="nav-sec' + (shut[g.group] ? ' shut' : '') + '" data-sec="' + esc(g.group) + '"><button type="button" class="nav-group">' + '<span>' + esc(g.group) + '</span>' + icon('chevronDown') + '</button><div class="nav-items">' + items + '</div></div>';
+    }).join('');
     nav.querySelectorAll('a').forEach(a => a.style.textDecoration = 'none');
+    nav.querySelectorAll('.nav-group').forEach(b => b.onclick = () => {
+      const sec = b.parentElement, name = sec.dataset.sec, sh = navShut();
+      sec.classList.toggle('shut'); sh[name] = sec.classList.contains('shut'); store.set('im_nav_shut', JSON.stringify(sh));
+    });
   }
   function markNav() {
     const p = S.route.split('/'), key = '#/' + (p[0] === 'm' || p[0] === 'soon' ? p.slice(0, 2).join('/') : p[0]);
-    document.querySelectorAll('#sideNav .nav-btn').forEach(a => a.classList.toggle('on', a.getAttribute('href') === key));
+    document.querySelectorAll('#sideNav .nav-btn').forEach(a => {
+      const on = a.getAttribute('href') === key;
+      a.classList.toggle('on', on);
+      const sec = a.closest('.nav-sec'); if (on && sec) sec.classList.remove('shut');
+    });
   }
   function setSide(open) {
     $('#app').classList.toggle('side-open', open); store.set('im_side', open ? '1' : '0');
@@ -233,6 +249,7 @@
 
   // ------------------------------------------------------------ labels
   function labelOf(tab, id) {
+    if (tab === 'Categories' && id === 'ALL') return 'All categories';
     const def = S.schema[tab]; if (!def) return id;
     const idk = def.cols.find(c => c.t === 'id').k;
     const r = (S.data[tab] || []).find(x => x[idk] === id);
@@ -256,7 +273,7 @@
     const cats = isAdmin() ? '<span class="chip">All categories (admin)</span>' : (u.Categories.length ? u.Categories.map(id => '<span class="chip">' + esc(labelOf('Categories', id)) + '</span>').join('') : '<span class="chip">No categories assigned yet - ask your admin</span>');
     const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const active = t => (d[t] || []).filter(r => r.Active !== 'No').length;
-    const tiles = ['Seasons', 'Categories', 'Suppliers', 'FabricTypes', 'Colours', 'Fits', 'Sizes'].concat(isAdmin() ? ['Users'] : [])
+    const tiles = ['Seasons', 'Categories', 'Suppliers', 'FabricTypes', 'Colours', 'Fits', 'Sleeves', 'Sizes'].filter(t => S.schema[t]).concat(isAdmin() ? ['Users'] : [])
       .map(t => '<button class="tile" data-go="' + (isAdmin() ? '#/m/' + t : '') + '"><span class="tile-ico">' + icon(S.schema[t].icon) + '</span><span><b>' + active(t) + '</b><span>' + esc(S.schema[t].title) + '</span></span></button>').join('');
     let side = '';
     if (isAdmin()) {
@@ -264,18 +281,18 @@
       const mapped = t => (d[t] || []).some(r => splitIds(r.Categories).length);
       const steps = [
         ['Seasons', active('Seasons') > 0, 'Add the current season with its 2-letter code', '#/m/Seasons'],
-        ['Categories', active('Categories') > 0, 'Brand, category, code, margin %, HSN', '#/m/Categories'],
+        ['Categories', active('Categories') > 0, 'Brand, category, code, MRP range, margin % and CP rules, HSN', '#/m/Categories'],
         ['Colours, fits and sizes', mapped('Colours') && mapped('Fits') && mapped('Sizes'), 'Map each one to its categories', '#/m/Sizes'],
         ['Category defaults', (d.Categories || []).some(r => splitIds(r.DefaultSizes).length), 'Default fits, sizes and big sizes per category', '#/m/Categories'],
         ['Suppliers', active('Suppliers') > 0, 'Name, 1-3 letter prefix and categories', '#/m/Suppliers'],
-        ['WSP rounding table', (d.WSPRounding || []).length > 1, 'Placeholder is "nearest ₹5" until the client shares the table', '#/m/WSPRounding'],
+        ['Price list', active('PriceList') > 0, 'MRP to WSP, with the date it is effective from', '#/m/PriceList'],
         ['Merchandiser logins', merch > 0, 'Create users and assign their categories', '#/m/Users'],
       ];
       side = '<div class="card card-pad"><h3 class="section-title">Setup checklist</h3><div class="steps">' + steps.map(s =>
         '<a class="step' + (s[1] ? ' done' : '') + '" href="' + s[3] + '" style="color:inherit;text-decoration:none"><span class="step-dot">' + icon(s[1] ? 'check' : 'chevronRight') + '</span><div><strong>' + esc(s[0]) + '</strong><small>' + esc(s[2]) + '</small></div></a>').join('') + '</div></div>';
     }
     const road = '<div class="card card-pad"><h3 class="section-title">What is coming</h3><ul class="roadmap">' +
-      ['Phase 5a - ERP export in the client upload format, with Articles (this version)', 'Phase 1 to 4 - Login, masters, FG and fabric entry, Excel approval (done)', 'Phase 5b - ERP item codes back into the app (waiting for a sample ERP file)', 'Phase 6 - Nightly archive and item search']
+      ['Price list, sleeves, several designs at once, changing approved designs (this version)', 'Phase 1 to 5a - Login, masters, FG and fabric entry, Excel approval, ERP export (done)', 'Phase 5b - ERP item codes back into the app', 'Phase 6 - Nightly archive and item search']
         .map((t, i) => '<li>' + (i === 0 ? '<strong>' + esc(t) + '</strong>' : esc(t)) + '</li>').join('') + '</ul></div>';
     $('#content').innerHTML =
       '<div class="card hero"><div><h2>' + greet + ', ' + esc((u.FullName || u.Username).split(' ')[0]) + '</h2><p>' + (isAdmin() ? 'Set up the masters below, then merchandisers can start creating items.' : 'Create a new design or check your requests. Your categories:') + '</p><div class="chips">' + cats + '</div><div class="hero-actions"><a class="btn" href="#/fg">' + icon('filePlus') + 'New FG design</a><a class="btn" href="#/fabric">' + icon('scroll') + 'New fabric design</a><a class="btn btn-glass" href="#/requests">' + icon('inbox') + 'My requests</a></div></div></div>' +
@@ -303,6 +320,7 @@
       (hasActive ? '<select id="fStatus" title="Status">' + ['All', 'Active', 'Inactive'].map(o => '<option' + (st.status === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>' : '') +
       (hasCats ? '<select id="fCat" title="Category"><option value="">All categories</option>' + catOpts + '</select>' : '') +
       '<span class="grow"></span>' +
+      (tab === 'PriceList' ? '<button class="btn" id="plImport">' + icon('upload') + 'Import from Excel</button>' : '') +
       (def.keyed ? '' : '<button class="btn btn-primary" id="addBtn">' + icon('plus') + 'Add ' + esc(singular(def.title)) + '</button>') +
       '</div><div id="listBody"></div></div>';
     const q = $('#q');
@@ -310,9 +328,10 @@
     if (hasActive) $('#fStatus').addEventListener('change', e => { st.status = e.target.value; st.page = 1; drawRows(tab); });
     if (hasCats) $('#fCat').addEventListener('change', e => { st.cat = e.target.value; st.page = 1; drawRows(tab); });
     if (!def.keyed) $('#addBtn').addEventListener('click', () => openEditor(tab, null));
+    if (tab === 'PriceList') $('#plImport').addEventListener('click', priceImport);
     drawRows(tab);
   }
-  function singular(t) { return t.replace(/ies$/, 'y').replace(/(Seasons|Suppliers|Types|Colours|Fits|Sizes|Users)$/, m => m.slice(0, -1)).replace(/ Rounding$/, ' rounding rule').toLowerCase(); }
+  function singular(t) { if (t === 'Price List') return 'price'; return t.replace(/ies$/, 'y').replace(/(Seasons|Suppliers|Types|Colours|Fits|Sizes|Users)$/, m => m.slice(0, -1)).replace(/ Rounding$/, ' rounding rule').toLowerCase(); }
 
   function drawRows(tab) {
     const def = S.schema[tab], st = S.lists[tab];
@@ -322,12 +341,12 @@
     let rows = (S.data[tab] || []).slice();
     if (st.status === 'Active') rows = rows.filter(r => r.Active !== 'No');
     if (st.status === 'Inactive') rows = rows.filter(r => r.Active === 'No');
-    if (st.cat) rows = rows.filter(r => splitIds(r.Categories).includes(st.cat));
+    if (st.cat) rows = rows.filter(r => splitIds(r.Categories).includes(st.cat) || splitIds(r.Categories).includes('ALL'));
     if (st.q.trim()) {
       const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
       rows = rows.filter(r => { const hay = show.map(k => colOf(k).t === 'refs' ? splitIds(r[k]).map(id => labelOf(colOf(k).ref, id)).join(' ') : r[k]).join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
     }
-    if (def.sort) rows.sort((a, b) => (Number(a[def.sort]) || 0) - (Number(b[def.sort]) || 0));
+    if (def.sort) rows.sort((a, b) => (tab === 'PriceList' ? String(b.EffectiveFrom).localeCompare(String(a.EffectiveFrom)) : 0) || (Number(a[def.sort]) || 0) - (Number(b[def.sort]) || 0));
     const per = 10, pages = Math.max(1, Math.ceil(rows.length / per));
     st.page = Math.min(st.page, pages);
     const pageRows = rows.slice((st.page - 1) * per, st.page * per);
@@ -349,6 +368,7 @@
     if (c.t === 'ref') return '<td>' + (v ? esc(labelOf(c.ref, v)) : '<span class="muted">-</span>') + '</td>';
     if (c.t === 'bool') return '<td><span class="pill ' + (v === 'No' ? 'no">Inactive' : 'yes">Active') + '</span></td>';
     if (c.t === 'code') return '<td class="code-cell">' + esc(v) + '</td>';
+    if (c.t === 'select' && /Rule$/.test(c.k)) return '<td><span class="pill ' + (v === 'Show' || v === 'Mandatory' ? 'yes' : 'no') + '">' + esc(v || c.def || '-') + '</span></td>';
     if (c.t === 'num' || c.t === 'int') return '<td class="num">' + esc(v === '' ? '-' : Number(v).toLocaleString('en-IN')) + '</td>';
     if (c.k === 'Role') return '<td><span class="pill ' + (v === 'Admin' ? 'admin' : 'no') + '">' + esc(v) + '</span></td>';
     if (tab === 'Settings' && c.k === 'Note') return '<td class="muted" style="max-width:420px">' + esc(v) + '</td>';
@@ -431,6 +451,9 @@
       w.innerHTML = lab + '<select class="input"><option value="">' + (opts.length ? 'None' : 'No ' + esc(S.schema[c.ref].title.toLowerCase()) + ' yet. Add them in ' + esc(S.schema[c.ref].title) + ' first.') + '</option>' +
         opts.map(o => '<option value="' + esc(o.id) + '"' + (o.id === v ? ' selected' : '') + '>' + esc(o.t) + '</option>').join('') + '</select>' + hint;
       const sel = w.querySelector('select'); sel.onchange = () => { val[c.k] = sel.value; };
+    } else if (c.t === 'date') {
+      w.innerHTML = lab + '<input class="input" type="date" value="' + esc(v) + '">' + hint;
+      const inp = w.querySelector('input'); inp.oninput = () => { val[c.k] = inp.value; };
     } else if (c.t === 'refs') {
       w.innerHTML = lab + '<div class="pick"></div>' + hint;
       picker(w.querySelector('.pick'), tab, c, val, row);
@@ -457,11 +480,16 @@
     }
     if (rdef.sort) opts.sort((a, b) => (Number(a[rdef.sort]) || 0) - (Number(b[rdef.sort]) || 0));
     let q = '';
-    box.innerHTML = '<div class="pick-head"><input placeholder="Search"><button type="button" class="link" data-all>All</button><button type="button" class="link" data-none>None</button><span class="pick-count"></span></div><div class="pick-list"></div>' + (note ? '<div class="pick-empty" style="border-top:1px solid var(--ash-200)">' + icon('info') + ' ' + esc(note) + '</div>' : '');
+    box.innerHTML = (c.allOption ? '<label class="switch pick-allcat"><input type="checkbox"' + (splitIds(val[c.k]).includes('ALL') ? ' checked' : '') + '><i></i><b>All categories (also new ones)</b></label>' : '') +
+      '<div class="pick-head"><input placeholder="Search"><button type="button" class="link" data-all>All</button><button type="button" class="link" data-none>None</button><span class="pick-count"></span></div><div class="pick-list"></div>' + (note ? '<div class="pick-empty" style="border-top:1px solid var(--ash-200)">' + icon('info') + ' ' + esc(note) + '</div>' : '');
     const list = box.querySelector('.pick-list'), count = box.querySelector('.pick-count');
-    const sel = () => splitIds(val[c.k]);
+    const sel = () => splitIds(val[c.k]).filter(x => x !== 'ALL');
+    const allBox = box.querySelector('.pick-allcat input');
+    if (allBox) allBox.onchange = () => { val[c.k] = allBox.checked ? 'ALL' : ''; draw(); };
     function draw() {
-      const s = sel();
+      const s = sel(), all = splitIds(val[c.k]).includes('ALL');
+      box.classList.toggle('pick-all-on', all);
+      if (all) { list.innerHTML = '<div class="pick-empty">' + icon('check') + ' Mapped to every category, including categories added later.</div>'; count.textContent = 'All'; return; }
       const shown = opts.filter(r => !q || labelOf(ref, r[ridk]).toLowerCase().includes(q));
       list.innerHTML = shown.length ? shown.map(r => { const on = s.includes(r[ridk]); return '<button type="button" class="opt' + (on ? ' on' : '') + '" data-id="' + esc(r[ridk]) + '">' + (on ? icon('check') : '') + esc(labelOf(ref, r[ridk])) + '</button>'; }).join('') : '<div class="pick-empty">' + (opts.length ? 'No match.' : 'No ' + esc(rdef.title.toLowerCase()) + ' yet. Add them in ' + esc(rdef.title) + ' first.') + '</div>';
       count.textContent = s.length + ' selected';
@@ -475,6 +503,42 @@
     box.querySelector('[data-all]').onclick = () => { const cur = sel(); opts.forEach(r => { if (!cur.includes(r[ridk])) cur.push(r[ridk]); }); val[c.k] = cur.join(', '); draw(); };
     box.querySelector('[data-none]').onclick = () => { val[c.k] = ''; draw(); };
     draw();
+  }
+
+  // Price List import: any sheet with "WSP" and "MRP" headings side by side (one or more pairs per row, like the client's file).
+  function priceImport() {
+    dialog('<h3>' + icon('upload') + 'Import a price list</h3><p>Choose the Excel file. Every pair of <strong>WSP</strong> and <strong>MRP</strong> columns is read. An active list with the same date is replaced.</p>' +
+      '<label class="field"><span>Effective from<i class="req">*</i></span><input class="input" type="date" id="plDate"></label>' +
+      '<label class="field"><span>Excel file<i class="req">*</i></span><input class="input" type="file" id="plFile" accept=".xlsx,.xls,.csv"></label>' +
+      '<div id="plInfo" class="muted" style="font-size:13px"></div><div class="form-error" hidden></div>' +
+      '<div class="actions"><button class="btn" data-dclose>Cancel</button><button class="btn btn-primary" id="plGo" disabled>' + icon('upload') + 'Import</button></div>', (d, close) => {
+      let pairs = [];
+      const e = d.querySelector('.form-error'), info = d.querySelector('#plInfo'), go = d.querySelector('#plGo');
+      d.querySelector('#plFile').onchange = async ev => {
+        const file = ev.target.files[0]; pairs = []; go.disabled = true; e.hidden = true; if (!file) return;
+        try {
+          const X = await IM.loadXlsx(), wb = X.read(await file.arrayBuffer(), { type: 'array' });
+          for (const n of wb.SheetNames) {
+            const a = X.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
+            a.forEach(row => row.forEach(cell => { const m = String(cell).match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); if (m && /effective/i.test(String(cell)) && !d.querySelector('#plDate').value) d.querySelector('#plDate').value = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }));
+            const hr = a.findIndex(row => row.some(x => /^\s*wsp\s*$/i.test(x)) && row.some(x => /^\s*mrp\s*$/i.test(x)));
+            if (hr < 0) continue;
+            const cols = []; a[hr].forEach((x, i) => { if (/^\s*wsp\s*$/i.test(x)) { const m = a[hr].findIndex((y, j) => j > i && /^\s*mrp\s*$/i.test(y)); if (m > i) cols.push([i, m]); } });
+            for (let r = hr + 1; r < a.length; r++) cols.forEach(([w, m]) => { const W = Number(a[r][w]), M = Number(a[r][m]); if (W > 0 && M > 0) pairs.push({ MRP: M, WSP: W }); });
+          }
+          if (!pairs.length) throw new Error('No WSP / MRP columns were found in this file.');
+          info.textContent = pairs.length + ' prices found (MRP ' + Math.min(...pairs.map(p => p.MRP)) + ' to ' + Math.max(...pairs.map(p => p.MRP)) + ').';
+          go.disabled = false;
+        } catch (x) { e.textContent = x.message; e.hidden = false; }
+      };
+      go.onclick = async () => {
+        const date = d.querySelector('#plDate').value;
+        if (!date) { e.textContent = 'Please choose the "Effective from" date.'; e.hidden = false; return; }
+        go.disabled = true; go.innerHTML = icon('loader', 'spin-i') + 'Importing...';
+        try { const r = await api('/api/pricelist/import', { effectiveFrom: date, rows: pairs }); S.data.PriceList = r.rows; close(); drawRows('PriceList'); toast('Imported ' + r.added + ' prices' + (r.replaced ? ' (' + r.replaced + ' old ones switched off)' : '') + '.'); }
+        catch (x) { e.textContent = x.message; e.hidden = false; go.disabled = false; go.innerHTML = icon('upload') + 'Import'; }
+      };
+    });
   }
 
   function showTempPassword(username, pw, isNew) {
@@ -540,10 +604,7 @@
   hydrate();
   (async function boot() {
     if (!S.token) return showLogin();
-    try {
-      const r = await api('/api/me'); S.user = r.user;
-      if (r.user.MustChangePassword) return showPwForm(true);
-      await startApp();
-    } catch (e) { if (!S.user) showLogin(); }
+    try { await startApp(); }   // /api/data answers with the user too; a must-change or expired login is handled in api()
+    catch (e) { if (!S.user) showLogin(); }
   })();
 })();

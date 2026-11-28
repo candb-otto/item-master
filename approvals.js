@@ -12,6 +12,7 @@
     col: id => { const r = byId('Colours', 'ColourID', id); return r ? r.Colour : id; },
     fit: id => { const r = byId('Fits', 'FitID', id); return r ? r.Fit : id; },
     size: id => { const r = byId('Sizes', 'SizeID', id); return r ? String(r.Size) : id; },
+    sleeve: id => { const r = byId('Sleeves', 'SleeveID', id); return r ? r.SleeveCode || r.Sleeve : id; },
     season: id => { const r = byId('Seasons', 'SeasonID', id); return r ? r.SeasonCode + ' · ' + r.SeasonName + ' ' + r.Year : id; },
   };
   const money = v => (v === '' || v === null || v === undefined || isNaN(v)) ? '-' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -73,7 +74,7 @@
     const per = 10, pages = Math.max(1, Math.ceil(AP.rows.length / per)); AP.page = Math.min(AP.page, pages);
     const show = AP.rows.slice((AP.page - 1) * per, AP.page * per);
     body.innerHTML = '<div class="table-wrap"><table class="grid"><thead><tr><th>Request</th><th>Design no.</th><th>Kind</th><th>Season</th><th>Category</th><th>Supplier</th><th>Supplier item code</th><th class="num">Lines</th><th class="num">MRP</th><th>Created</th></tr></thead><tbody>' +
-      show.map(x => '<tr data-id="' + esc(x.RequestID) + '"><td class="id-cell">' + esc(x.RequestID) + '</td><td class="code-cell">' + esc(x.DesignNo) + (x.SourceDesign ? '<small class="from-fab">from fabric</small>' : '') + '</td><td>' + esc(x.ItemKind) + ' · ' + esc(x.ItemType) + '</td><td>' + esc(x.SeasonCode) + '</td><td>' + esc(nm.cat(x.CategoryID)) + '</td><td>' + esc(nm.sup(x.SupplierID)) + '</td><td>' + esc(x.SupplierItemCode) + '</td><td class="num">' + esc(x.LineCount) + '</td><td class="num">' + (x.ItemKind === 'FG' ? money(x.BaseMRP) : '-') + '</td><td><span class="who">' + esc(x.CreatedBy) + '</span><small class="muted">' + esc(x.CreatedAt) + '</small></td></tr>').join('') +
+      show.map(x => '<tr data-id="' + esc(x.RequestID) + '"><td class="id-cell">' + esc(x.RequestID) + '</td><td class="code-cell">' + esc(x.DesignNo) + (x.SourceDesign ? '<small class="from-fab">from fabric</small>' : '') + (x.IsChange ? '<small class="from-fab chg" title="' + esc(x.ChangeNote) + '">change</small>' : '') + '</td><td>' + esc(x.ItemKind) + ' · ' + esc(x.ItemType) + '</td><td>' + esc(x.SeasonCode) + '</td><td>' + esc(nm.cat(x.CategoryID)) + '</td><td>' + esc(nm.sup(x.SupplierID)) + '</td><td>' + esc(x.SupplierItemCode) + '</td><td class="num">' + esc(x.LineCount) + '</td><td class="num">' + (x.ItemKind === 'FG' ? money(x.BaseMRP) : '-') + '</td><td><span class="who">' + esc(x.CreatedBy) + '</span><small class="muted">' + esc(x.CreatedAt) + '</small></td></tr>').join('') +
       '</tbody></table></div>' + IM.pager(AP.page, pages, AP.rows.length, AP.rows.length);
     body.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => IM.openRequest(tr.dataset.id));
     body.querySelectorAll('[data-page]').forEach(b => b.onclick = () => { AP.page = Number(b.dataset.page); loadPending(); });
@@ -82,18 +83,19 @@
 
   // ---------------------------------------------------------------- download
   const COLS = [
-    ['Request ID', 13], ['Approve (Yes / No)', 16], ['Kind', 8], ['Item type', 10], ['Design no.', 14], ['Season', 9], ['Category', 20], ['Supplier (FG)', 22], ['Fabric supplier', 20],
-    ['Supplier item code', 18], ['Fabric type', 14], ['Colours (supplier colour no.)', 32], ['Fits', 18], ['Sizes', 22], ['Item lines', 9], ['MRP', 9],
+    ['Request ID', 13], ['Approve (Yes / No)', 16], ['Kind', 8], ['Change of approved design', 40], ['Item type', 10], ['Design no.', 14], ['Season', 9], ['Category', 20], ['Supplier (FG)', 22], ['Fabric supplier', 20],
+    ['Supplier item code', 18], ['Fabric type', 14], ['Colours (supplier colour no.)', 32], ['Fits', 18], ['Sleeves', 12], ['Sizes', 22], ['Item lines', 9], ['MRP', 9],
     ['Margin %', 9], ['CP / Rate', 10], ['Width', 10], ['Metres', 10], ['From fabric', 12], ['Created by', 13], ['Created at', 17]];
   async function download() {
     const b = $('#apDown'); b.disabled = true; b.innerHTML = icon('loader', 'spin-i') + 'Preparing...';
     try {
       const X = await loadXlsx();
       const data = AP.rows.map(x => [
-        x.RequestID, 'Yes', x.ItemKind, x.ItemType, x.DesignNo, x.SeasonCode, nm.cat(x.CategoryID), nm.sup(x.SupplierID), x.FabricSupplier ? nm.sup(x.FabricSupplier) : '', x.SupplierItemCode, nm.fab(x.FabricTypeID),
-        x.Colours.map(c => nm.col(c.c) + (c.n ? ' (' + c.n + ')' : '') + (x.ItemKind === 'Fabric' ? ' ' + c.m + ' m' : '')).join(', '),
-        ids(x.Fits).map(nm.fit).join(', '), ids(x.Sizes).map(nm.size).join(', '), Number(x.LineCount) || 0,
-        x.ItemKind === 'FG' ? Number(x.BaseMRP) : '', x.ItemKind === 'FG' ? Number(x.MarginUsed) : '', x.Cost === '' || x.Cost === undefined ? '' : Number(x.Cost), x.Width || '', x.ItemKind === 'Fabric' ? x.TotalMetres : '',
+        x.RequestID, 'Yes', x.ItemKind, x.IsChange ? x.ChangeNote || 'Changed' : '', x.ItemType, x.DesignNo, x.SeasonCode, nm.cat(x.CategoryID), nm.sup(x.SupplierID), x.FabricSupplier ? nm.sup(x.FabricSupplier) : '', x.SupplierItemCode, nm.fab(x.FabricTypeID),
+        x.Colours.map(c => nm.col(c.c) + (c.n ? ' (' + c.n + ')' : '') + (x.ItemKind === 'Fabric' ? ' ' + c.m + ' m' : '') + (x.Before && !x.Before.c.some(b => b.c === c.c) ? ' [new]' : '')).join(', '),
+        ids(x.Fits).map(f => nm.fit(f) + (x.Before && !x.Before.f.includes(f) ? ' [new]' : '')).join(', '), ids(x.Sleeves).map(v => nm.sleeve(v) + (x.Before && !(x.Before.v || []).includes(v) ? ' [new]' : '')).join(', '),
+        ids(x.Sizes).map(z => nm.size(z) + (x.Before && !x.Before.s.includes(z) ? ' [new]' : '')).join(', '), Number(x.LineCount) || 0,
+        x.ItemKind === 'FG' ? Number(x.BaseMRP) : '', x.ItemKind === 'FG' && x.MarginUsed !== '' && x.MarginUsed !== undefined ? Number(x.MarginUsed) : '', x.Cost === '' || x.Cost === undefined ? '' : Number(x.Cost), x.Width || '', x.ItemKind === 'Fabric' ? x.TotalMetres : '',
         x.SourceDesign || '', x.CreatedBy, x.CreatedAt]);
       const ws = X.utils.aoa_to_sheet([COLS.map(c => c[0])].concat(data));
       ws['!cols'] = COLS.map(c => ({ wch: c[1] }));
@@ -109,6 +111,9 @@
         ['1. Every request is set to Approve = Yes.'],
         ['2. Change Approve to No for each request you reject. Leave Yes for the ones you approve.'],
         ['3. Save the file and upload it on the Approvals page of the Item Master app.'], [''],
+        ['A filled "Change of approved design" column means the design was approved before and has been changed.'],
+        ['The colour, fit, sleeve and size columns show everything; [new] marks what the change adds.'],
+        ['Approving a change creates only the new combinations. Rejecting it puts the design back as it was approved.'], [''],
         ['Only the Request ID and Approve columns are read. Changes to any other column are ignored:'],
         ['all values are taken from the request saved in the app and recalculated.'],
         ['Rows you delete are simply left Pending.'], [''],
@@ -172,7 +177,7 @@
     const sk = r.skipped || [];
     IM.dialog('<h3>' + icon('check') + 'Approvals applied</h3>' +
       '<div class="ap-sum"><div class="ok"><b>' + r.approved.length + '</b><span>approved</span></div><div class="no"><b>' + r.rejected.length + '</b><span>rejected</span></div><div><b>' + (r.lines || 0).toLocaleString('en-IN') + '</b><span>item lines created</span></div></div>' +
-      (r.approved.length ? '<p>Approved items now wait for an ERP code.</p>' : '') +
+      (r.approved.length ? '<p>Approved items now wait for the ERP upload.' + (r.modified ? ' <strong>' + r.modified + '</strong> already-exported line(s) were re-priced and go to the ERP modification file.' : '') + '</p>' : '') +
       (sk.length ? '<details class="ap-skip" open><summary>' + sk.length + ' row' + (sk.length === 1 ? ' was' : 's were') + ' skipped</summary><ul>' + sk.slice(0, 50).map(s => '<li><strong>' + esc(s.RequestID) + '</strong>: ' + esc(s.reason) + '</li>').join('') + (sk.length > 50 ? '<li>and ' + (sk.length - 50) + ' more</li>' : '') + '</ul></details>' : '') +
       '<div class="actions"><button class="btn btn-primary" data-dclose>Done</button></div>');
   }

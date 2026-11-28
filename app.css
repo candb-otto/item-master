@@ -431,3 +431,29 @@ label.btn { cursor: pointer; }
 .erp-count span { color: var(--ash-600); font-size: 13px; }
 .erp-warn { margin: 8px 0; padding-left: 20px; font-size: 13px; }
 .erp-warn li { margin-bottom: 6px; }
+
+/* 2026-11-28: sidebar groups fold open / closed */
+.nav-sec { display: grid; gap: 2px; }
+button.nav-group { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; font-family: inherit; border-radius: 6px; }
+button.nav-group:hover { color: #fff; }
+button.nav-group .ico { width: 14px; height: 14px; transition: transform .15s; flex: none; }
+.nav-sec.shut button.nav-group .ico { transform: rotate(-90deg); }
+.nav-sec.shut .nav-items { display: none; }
+.nav-items { display: grid; gap: 2px; }
+.app:not(.side-open) button.nav-group .ico { display: none; }
+.app:not(.side-open) .nav-sec.shut .nav-items { display: grid; }   /* icon-only menu: always show the icons */
+/* approved choices that cannot be removed */
+.opt.opt-locked { cursor: default; opacity: .85; }
+.opt.opt-locked:hover { border-color: var(--navy-800); }
+/* many colours: a vertical list with tick marks */
+.pick-list.as-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px; max-height: 260px; }
+.pick-list.as-list .opt { border-radius: 6px; border-color: transparent; background: transparent; justify-content: flex-start; padding: 6px 8px; }
+.pick-list.as-list .opt:hover { background: var(--ash-100, #f1f3f6); }
+.pick-list.as-list .opt::before { content: ""; width: 14px; height: 14px; border: 1.5px solid var(--ash-400, #9aa1ad); border-radius: 3px; flex: none; }
+.pick-list.as-list .opt.on { background: var(--navy-50, #eef2f9); color: var(--navy-800); }
+.pick-list.as-list .opt.on::before { background: var(--navy-800); border-color: var(--navy-800); }
+.pick-list.as-list .opt .ico { display: none; }
+.banner-amber { background: var(--amber-50); color: #6b4100; border-color: #f3dbb0; }
+.from-fab.chg { color: var(--navy-500, #34558b); }
+.pick-allcat { margin-bottom: 8px; }
+.pick-all-on .pick-head { display: none; }
