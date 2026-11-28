@@ -265,8 +265,8 @@
   }
   function mrpProblems(list) {
     const c = catRow() || {}, lo = Number(c.MRPMin) || 0, hi = Number(c.MRPMax) || 0, E = [];
-    for (const m of list) {
-      if ((lo && m < lo) || (hi && m > hi)) E.push('MRP ' + m + ' is outside the category range (' + (lo || 0) + ' to ' + (hi || 'any') + ').');
+    for (const [i, m] of list.entries()) {
+      if (i === 0 && ((lo && m < lo) || (hi && m > hi))) E.push('MRP ' + m + ' is outside the category range (' + (lo || 0) + ' to ' + (hi || 'any') + ').');
       else if (marginOn() && !(Number.isInteger(m) && (m % 100 === 49 || m % 100 === 99))) E.push('MRP must end in 49 or 99 (found ' + m + ').');
       else if (!marginOn() && !priceListOn(today()).map.has(m)) E.push('MRP ' + m + ' is not in the price list.');
     }
